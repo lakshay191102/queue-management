@@ -524,27 +524,32 @@ function selectService(btn, name) {
   genBtn.textContent = `Generate Token for "${name}"`;
 }
 
-function generateToken() {
-  if(!selectedService) return;
-  const prefix = selectedService==='Priority Service'?'C':selectedService.startsWith('B')||selectedService==='Billing & Payments'?'B':'A';
-  tokenCounter[prefix]++;
-  const num = prefix+String(tokenCounter[prefix]).padStart(3,'0');
-  const counter = Math.floor(Math.random()*4)+1;
-  const pos = Math.floor(Math.random()*6)+2;
-  const wait = pos*2+Math.floor(Math.random()*4);
-  const ordinal = ['1st','2nd','3rd','4th','5th','6th','7th','8th'][pos-1]||pos+'th';
+async function generateToken() {
+  if (!selectedService) return;
 
-  document.getElementById('token-num').textContent = num;
-  document.getElementById('token-info').innerHTML = `Service: <strong>${selectedService}</strong> &nbsp;|&nbsp; Counter: <strong>${counter}</strong> &nbsp;|&nbsp; Est. wait: <strong>~${wait} min</strong>`;
-  document.getElementById('position-info').textContent = ordinal;
-  document.getElementById('token-display').classList.add('show');
+  try {
+    const res = await fetch('http://localhost:5000/api/tokens/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service: selectedService })
+    });
+    const data = await res.json();
 
-  queueData.unshift({num,service:selectedService,wait:`~${wait} min`});
-  showToast(`Token ${num} generated! You are ${ordinal} in line.`);
+    const num = data.token;
+    const counter = data.counter || '—';
+    const wait = data.estimatedWait || '?';
+    const pos = data.position || '?';
+    const ordinal = pos + 'th';
 
-  // Auto-send SMS log entry
-  smsLog.unshift({token:num,phone:'+91 XXXXXXXXXX',msg:`Token ${num} generated for ${selectedService}.`,time:new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}),status:'delivered'});
-  document.getElementById('sms-sent-count').textContent = parseInt(document.getElementById('sms-sent-count').textContent)+1;
+    document.getElementById('token-num').textContent = num;
+    document.getElementById('token-info').innerHTML =
+      `Service: <strong>${selectedService}</strong> &nbsp;|&nbsp; Counter: <strong>${counter}</strong> &nbsp;|&nbsp; Est. wait: <strong>~${wait} min</strong>`;
+    document.getElementById('position-info').textContent = ordinal;
+    document.getElementById('token-display').classList.add('show');
+    showToast(`Token ${num} generated!`);
+  } catch (err) {
+    showToast('Failed to generate token. Is the backend running?');
+  }
 }
 
 function printToken() {
@@ -713,24 +718,31 @@ function showToast(msg) {
   setTimeout(()=>t.classList.remove('show'),3000);
 }
 
-// ===== LIVE UPDATES =====
-let serveNum = 41;
-setInterval(()=>{
-  if(!queuePaused && Math.random()>0.7 && queueData.length<20) {
-    const prefixes=['A','A','A','B','C'];
-    const p = prefixes[Math.floor(Math.random()*prefixes.length)];
-    tokenCounter[p]++;
-    queueData.push({num:p+String(tokenCounter[p]).padStart(3,'0'),service:services[Math.floor(Math.random()*services.length)],wait:'~'+Math.floor(Math.random()*20+5)+' min'});
-    document.getElementById('live-waiting').textContent = queueData.length;
-    document.getElementById('queue-count').textContent = queueData.length+' waiting';
-  }
-}, 5000);
-
 // ===== INIT =====
 renderBarChart();
 renderQueueDisplay();
 renderAdmin();
 renderSMSLog();
+  async function fetchQueueFromBackend() {
+  try {
+    const res = await fetch('http://localhost:5000/api/tokens/queue');
+    const data = await res.json();
+
+    document.getElementById('live-serving').textContent = data.nowServing || '—';
+    document.getElementById('live-waiting').textContent = data.stats.totalWaiting;
+    document.getElementById('live-served').textContent = data.stats.servedToday;
+    document.getElementById('queue-count').textContent = data.stats.totalWaiting + ' waiting';
+
+    queueData.length = 0;
+    data.waitingQueue.forEach(item => queueData.push(item));
+    renderQueueDisplay();
+  } catch (err) {
+    console.error('Backend fetch failed:', err);
+  }
+}
+
+fetchQueueFromBackend();
+setInterval(fetchQueueFromBackend, 5000);
 </script>
 </body>
 </html>
